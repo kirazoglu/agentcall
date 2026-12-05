@@ -1,0 +1,44 @@
+# Render Blueprint: one web service + one Postgres database.
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repository.
+services:
+  - type: web
+    name: voice-agent-gateway
+    runtime: python
+    # Phone calls need an always-on instance: free instances sleep and Twilio webhooks time out on cold start.
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    # Single worker: live media bridges are held in process memory.
+    startCommand: uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --ws websockets-sansio
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: voice-agent-gateway-db
+          property: connectionString
+      - key: GATEWAY_SECRET_KEY        # encrypts stored secrets; never rotate without re-entering secrets
+        generateValue: true
+      - key: GATEWAY_ADMIN_TOKEN       # bootstrap admin bearer token (all scopes); also the OAuth approval password
+        generateValue: true
+      - key: GATEWAY_OAUTH_APPROVAL_PASSWORD   # optional separate password for the OAuth consent page
+        sync: false
+      - key: GATEWAY_OUTBOUND_ALLOWED_PREFIXES # e.g. +49,+90 - restricts where outbound calls may go
+        sync: false
+      - key: GATEWAY_MAX_CONCURRENT_CALLS
+        value: "10"
+      # PUBLIC_BASE_URL defaults to Render's RENDER_EXTERNAL_URL; set it when using a custom domain.
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Provider credentials referenced from the gateway as env:VAR_NAME
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+
+databases:
+  - name: voice-agent-gateway-db
+    plan: basic-256mb
+    databaseName: gateway
